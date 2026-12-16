@@ -2,42 +2,69 @@ package com.example.glanceexample.glance
 
 import android.content.Context
 import androidx.glance.text.Text
+import com.example.glanceexample.R
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.text.intl.Locale
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.LocalSize
+import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
 import androidx.glance.background
+import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
-import androidx.glance.text.Text
+import kotlin.time.Duration
 import androidx.glance.text.TextStyle
-import java.text.NumberFormat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.NumberFormat
 import kotlin.time.Duration.Companion.seconds
 
 class StockAppWidget : GlanceAppWidget() {
 
     private var job: Job? = null
 
+    companion object {
+        private val smallMode = DpSize(100.dp, 80.dp)
+        private val mediumMode = DpSize(120.dp, 120.dp)
+    }
+
+    override val sizeMode: SizeMode = SizeMode.Responsive(
+        setOf(smallMode, mediumMode)
+    )
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+
+        fun startUpdateJob(timeInterval: Duration, context: Context): Job {
+            return CoroutineScope(Dispatchers.Default).launch {
+                while (true) {
+                    PriceDataRepo.update()
+                    StockAppWidget().updateAll(context)
+                    delay(timeInterval)
+                }
+            }
+        }
 
         if (job == null) {
             job = startUpdateJob(
-                timeInterval = 20.seconds.inWholeMilliseconds, // 20 секунд
+                timeInterval = 20.seconds, // 20 секунд
                 context = context
             )
         }
@@ -45,16 +72,6 @@ class StockAppWidget : GlanceAppWidget() {
         provideContent {
             GlanceTheme {
                 GlanceContent()
-            }
-        }
-    }
-
-    private fun startUpdateJob(timeInterval: Long, context: Context): Job {
-        return CoroutineScope(Dispatchers.Default).launch {
-            while (true) {
-                PriceDataRepo.update() // Обновляем данные из сети/БД
-                StockAppWidget().updateAll(context) // Перерисовываем виджет
-                delay(timeInterval) // Ждем 20 секунд
             }
         }
     }
@@ -90,30 +107,47 @@ class StockAppWidget : GlanceAppWidget() {
     fun GlanceContent() {
 
         val stateCount by PriceDataRepo.currentPrice.collectAsState()
-        Small(stateCount)
+        val size = LocalSize.current
+        when (size) {
+            smallMode -> Small(stateCount)
+            mediumMode -> Medium(stateCount)
+        }
     }
 
     @Composable
     private fun Small(stateCount: Float) {
-        Column(
+        Column(modifier = GlanceModifier
+            .fillMaxSize()
+            .clickable { refreshPrice() }
+            .background(GlanceTheme.colors.background)
+            .padding(8.dp)) {
+            StockDisplay(stateCount)
+        }
+    }
+
+
+    @Composable
+    private fun Medium(stateCount: Float) {
+        Column(horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
             modifier = GlanceModifier
                 .fillMaxSize()
+                .clickable { refreshPrice() }
+                .cornerRadius(15.dp)
                 .background(GlanceTheme.colors.background)
-                .padding(8.dp)
-        ) {
+                .padding(8.dp)) {
             StockDisplay(stateCount)
-
-            @Composable
-            fun GlanceContent() {
-                Column(
-                    modifier = GlanceModifier
-                        .fillMaxSize()
-                        .background(GlanceTheme.colors.background)
-                        .padding(8.dp)
-                ) {
-                    Text("Demo")
-                }
-            }
+            Image(
+                provider = ImageProvider(if (PriceDataRepo.change > 0)
+                    R.drawable.up_arrow else R.drawable.down_arrow), // Теперь R будет правильным
+                contentDescription = "Arrow Image",
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .padding(20.dp)
+            )
         }
+    }
+
+    private fun refreshPrice() {
+        PriceDataRepo.update()
     }
 }
